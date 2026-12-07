@@ -1,6 +1,28 @@
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: cpf-qa-harness
+  namespace: cozy-fluxcd
+spec:
+  interval: 10m
+  path: ./harness
+  prune: true
+  wait: true
+  timeout: 15m
+  targetNamespace: cpf
+  dependsOn:
+    - name: cpf-qa-infrastructure
+  sourceRef:
+    kind: ExternalArtifact
+    name: cpf-qa-release
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cpf-qa-settings
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   name: cpf-qa-e2e
   namespace: cozy-fluxcd
 spec:
@@ -11,6 +33,7 @@ spec:
   timeout: 5m
   targetNamespace: cpf
   dependsOn:
+    - name: cpf-qa-harness
     - name: cpf-qa-org-a-core
     - name: cpf-qa-org-b-core
     - name: cpf-qa-org-c-core

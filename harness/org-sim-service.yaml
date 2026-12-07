@@ -1,0 +1,21 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: org-sim-service
+spec:
+  interval: 10m
+  releaseName: org-sim-service
+  chartRef:
+    kind: OCIRepository
+    name: cpf-${ENVIRONMENT}-org-sim-service
+    namespace: cozy-fluxcd
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+  values:
+    image:
+      repository: ${REGISTRY}/org-sim-service
+      pullPolicy: ${IMAGE_PULL_POLICY}

@@ -11,10 +11,11 @@ tagged `0.<run>.<attempt>` and `latest`. Clusters follow the highest version tag
 | `credentials/` | Job generating the `postgres-superuser`, `nro-db` and `neo4j` secrets when missing |
 | `infrastructure/` | postgres-16, neo4j, nro-db-bootstrap Job |
 | `apps/core/` | nro-service, cpf-storage |
+| `harness/` | cpf-e2e-orchestrator, org-sim-service |
 | `e2e/` | Job starting the E2E suite, re-created whenever a service chart changes |
 | `clusters/<env>/bootstrap.yaml` | per-environment entrypoint, applied by hand once, reconciled by `cpf-<env>-sync` afterwards |
 | `clusters/<env>/cpf-<org>.yaml` | organization namespace running its own databases, nro-service and cpf-storage |
-| `clusters/<env>/e2e.yaml` | E2E stage, depending on the core stage of every organization namespace |
+| `clusters/<env>/e2e.yaml` | harness stage, and the E2E stage depending on it and on the core stage of every organization namespace |
 | `clusters/_template/bootstrap.yaml` | starting point for a new environment |
 | `clusters/_template/org.yaml` | starting point for a new organization namespace |
 
@@ -70,9 +71,9 @@ from the published artifact.
 ## Reconciliation order
 
 ```
-environment namespace:   sync  ->  credentials  ->  infrastructure/postgres
+environment namespace:   sync  ->  credentials  ->  infrastructure/postgres  ->  harness
 organization namespace:  sync  ->  credentials  ->  infrastructure  ->  apps/core
-all organizations:       apps/core of every organization  ->  e2e
+all organizations:       harness, apps/core of every organization  ->  e2e
 ```
 
 The e2e stage shares the organization stages' source, so Flux starts it only once
@@ -83,11 +84,13 @@ HelmReleases are ready. Its Job then calls the orchestrator's `/api/v1/suite/sta
 HelmRelease `dependsOn` field.
 
 Organization stages read from the `cpf-<env>-release` ExternalArtifact, which the
-`cpf-<env>-release` ArtifactGenerator builds from the GitOps artifact and both service
-charts. A chart release is therefore a new revision for every organization stage.
+`cpf-<env>-release` ArtifactGenerator builds from the GitOps artifact, both service
+charts and both harness charts. A chart release is therefore a new revision for every
+organization stage.
 
 ## Prerequisites per cluster
 
 - FluxCD addon enabled on the Cozystack tenant cluster.
 - Secret `nro-certs` present in every organization namespace.
-- Service Helm charts published to `oci://cerit.io/commonprovenanceframework`.
+- Secrets `e2e-orchestrator-db` and `org-pki` present in the environment namespace.
+- Service and harness Helm charts published to `oci://cerit.io/commonprovenanceframework`.
