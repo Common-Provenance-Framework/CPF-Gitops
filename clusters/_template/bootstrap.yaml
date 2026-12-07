@@ -114,6 +114,10 @@ spec:
           to: "@artifact/e2e/release/nro-service.yaml"
         - from: "@store/cpf-store/Chart.yaml"
           to: "@artifact/e2e/release/cpf-store.yaml"
+        - from: "@orchestrator/cpf-e2e-orchestrator/Chart.yaml"
+          to: "@artifact/e2e/release/cpf-e2e-orchestrator.yaml"
+        - from: "@orgsim/org-sim-service/Chart.yaml"
+          to: "@artifact/e2e/release/org-sim-service.yaml"
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization

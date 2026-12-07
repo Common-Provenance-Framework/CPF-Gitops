@@ -12,7 +12,7 @@ tagged `0.<run>.<attempt>` and `latest`. Clusters follow the highest version tag
 | `infrastructure/` | postgres-16, neo4j, nro-db-bootstrap Job |
 | `apps/core/` | nro-service, cpf-storage |
 | `harness/` | cpf-e2e-orchestrator, org-sim-service |
-| `e2e/` | Job starting the E2E suite, re-created whenever a service chart changes |
+| `e2e/` | Job starting the E2E suite, re-created whenever a chart changes |
 | `clusters/<env>/bootstrap.yaml` | per-environment entrypoint, applied by hand once, reconciled by `cpf-<env>-sync` afterwards |
 | `clusters/<env>/cpf-<org>.yaml` | organization namespace running its own databases, nro-service and cpf-storage |
 | `clusters/<env>/e2e.yaml` | harness stage, and the E2E stage depending on it and on the core stage of every organization namespace |
@@ -77,8 +77,12 @@ all organizations:       harness, apps/core of every organization  ->  e2e
 ```
 
 The e2e stage shares the organization stages' source, so Flux starts it only once
-every organization's core stage has applied the same release revision and its
-HelmReleases are ready. Its Job then calls the orchestrator's `/api/v1/suite/start`.
+the harness and every organization's core stage have applied the same release revision.
+Its Job then waits until every HelmRelease has deployed the chart version and Git SHA
+bundled in that revision, and calls the orchestrator's `/api/v1/suite/start` with a
+deployment record: chart versions, Git SHAs, chart and image digests, source revisions.
+When a newer chart is published meanwhile, the Job fails and the newer revision's Job
+starts the suite instead.
 
 `apps/core` additionally orders `cpf-storage` after `nro-service` through the
 HelmRelease `dependsOn` field.

@@ -30,7 +30,7 @@ spec:
   path: ./e2e
   prune: true
   wait: true
-  timeout: 5m
+  timeout: 15m
   targetNamespace: cpf
   dependsOn:
     - name: cpf-qa-harness

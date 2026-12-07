@@ -1,3 +1,36 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: suite-trigger
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cpf-suite-trigger
+rules:
+  - apiGroups: ["helm.toolkit.fluxcd.io"]
+    resources: ["helmreleases"]
+    verbs: ["list"]
+  - apiGroups: ["source.toolkit.fluxcd.io"]
+    resources: ["ocirepositories", "externalartifacts"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cpf-suite-trigger
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cpf-suite-trigger
+subjects:
+  - kind: ServiceAccount
+    name: suite-trigger
+    namespace: cpf
+---
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -6,18 +39,70 @@ metadata:
     kustomize.toolkit.fluxcd.io/force: enabled
 spec:
   backoffLimit: 3
+  activeDeadlineSeconds: 840
   template:
     spec:
+      serviceAccountName: suite-trigger
       restartPolicy: Never
       containers:
-        - name: curl
-          image: docker.io/curlimages/curl:8.11.1
+        - name: kubectl
+          image: docker.io/alpine/k8s:1.35.6
           command:
             - /bin/sh
             - -c
             - |
-              grep -H appVersion /release/*
-              curl -sSf -X POST http://cpf-e2e-orchestrator.cpf.svc.cluster.local:8080/api/v1/suite/start
+              set -eu
+
+              want=$(yq -o json '.' /release/* | jq -cs 'map({(.name): .}) | add')
+              revision="sha256:$(cat /release/* | sha256sum | cut -d ' ' -f 1)"
+
+              while :; do
+                releases=$(kubectl get helmreleases,ocirepositories -A -o json | jq -c --argjson want "$want" '
+                  .items as $items
+                  | [$items[] | select(.kind == "HelmRelease" and .spec.chartRef.kind == "OCIRepository") as $hr
+                    | $items[]
+                    | select(.kind == "OCIRepository" and .metadata.namespace == $hr.spec.chartRef.namespace and .metadata.name == $hr.spec.chartRef.name)
+                    | (.spec.url | split("/") | last) as $chart
+                    | select($want[$chart])
+                    | ($hr.status.history[0] // {}) as $deployed
+                    | {
+                        namespace: $hr.metadata.namespace,
+                        name: $hr.metadata.name,
+                        release: ($hr.spec.releaseName // $hr.metadata.name),
+                        chart: $chart,
+                        expected: $want[$chart].version,
+                        version: (($deployed.chartVersion // "") | sub("[+].*"; "")),
+                        appVersion: $deployed.appVersion,
+                        ociDigest: $deployed.ociDigest,
+                        source: .status.artifact.revision,
+                        ready: any($hr.status.conditions[]?; .type == "Ready" and .status == "True" and .observedGeneration == $hr.metadata.generation)
+                      }
+                    | .expected as $expected
+                    | .current = (.ready and .version == $expected and .appVersion == $want[.chart].appVersion)
+                    | .superseded = ((.source // ($expected + "@")) | startswith($expected + "@") | not)]')
+                echo "$releases" | jq -r '.[] | "\(.namespace)/\(.name): \(.version) deployed, \(.expected) expected"'
+                if echo "$releases" | jq -e 'any(.superseded)' > /dev/null; then
+                  echo "A newer chart was published, its release starts the suite instead" >&2
+                  exit 1
+                fi
+                if echo "$releases" | jq -e --argjson want "$want" 'all(.current) and (map(.chart) | unique) == ($want | keys)' > /dev/null; then
+                  break
+                fi
+                sleep 10
+              done
+
+              record=$(kubectl get pods,ocirepositories,externalartifacts -A -o json | jq -c --arg revision "$revision" --argjson releases "$releases" '
+                .items as $items
+                | {
+                    revision: $revision,
+                    sources: [$items[] | select(.kind != "Pod") | {kind, name: .metadata.name, revision: .status.artifact.revision, origin: .status.artifact.metadata["org.opencontainers.image.revision"]}],
+                    releases: [$releases[] | del(.ready, .current, .superseded) | . as $release | .pods = [$items[]
+                      | select(.kind == "Pod" and .metadata.namespace == $release.namespace and .metadata.labels["app.kubernetes.io/instance"] == $release.release)
+                      | {name: .metadata.name, images: [.status.containerStatuses[]? | {image, imageID}]}]]
+                  }')
+              test -n "$record"
+              echo "$record" | jq .
+              curl -sSf -X POST -H "Content-Type: application/json" --data "$record" http://cpf-e2e-orchestrator.cpf.svc.cluster.local:8080/api/v1/suite/start
           volumeMounts:
             - name: release
               mountPath: /release

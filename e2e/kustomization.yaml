@@ -7,3 +7,5 @@ configMapGenerator:
     files:
       - nro-service=release/nro-service.yaml
       - cpf-store=release/cpf-store.yaml
+      - cpf-e2e-orchestrator=release/cpf-e2e-orchestrator.yaml
+      - org-sim-service=release/org-sim-service.yaml
