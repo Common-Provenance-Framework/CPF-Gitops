@@ -1,7 +1,8 @@
 # CPF-GitOps
 
 Desired state of every Common Provenance Framework environment. FluxCD reconciles
-each cluster from an OCI artifact published to Harbor by `.github/workflows/publish.yml`.
+each cluster from an OCI artifact published to Harbor by `.github/workflows/publish.yml`,
+tagged `0.<run>.<attempt>` and `latest`. Clusters follow the highest version tag.
 
 ## Layout
 

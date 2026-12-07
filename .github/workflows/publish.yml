@@ -65,9 +65,12 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_PASSWORD: ${{ secrets.DOCKERHUB_PASSWORD }}
         run: |
-          flux push artifact "oci://$HARBOR_REGISTRY/$HARBOR_PROJECT/$ARTIFACT_NAME:latest" \
+          flux push artifact "oci://$HARBOR_REGISTRY/$HARBOR_PROJECT/$ARTIFACT_NAME:0.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
             --path=. \
             --ignore-paths=".github/,clusters/_template/,README.md" \
             --source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --revision="main@sha1:$GITHUB_SHA" \
+            --creds "$DOCKERHUB_USERNAME:$DOCKERHUB_PASSWORD"
+          flux tag artifact "oci://$HARBOR_REGISTRY/$HARBOR_PROJECT/$ARTIFACT_NAME:0.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            --tag latest \
             --creds "$DOCKERHUB_USERNAME:$DOCKERHUB_PASSWORD"

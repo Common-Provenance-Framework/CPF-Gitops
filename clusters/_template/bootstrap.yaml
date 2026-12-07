@@ -28,7 +28,7 @@ spec:
   interval: 2m
   url: oci://cerit.io/commonprovenanceframework/cpf-gitops
   ref:
-    tag: latest
+    semver: ">=0.0.0"
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: OCIRepository
