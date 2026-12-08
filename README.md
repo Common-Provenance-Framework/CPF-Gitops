@@ -8,8 +8,12 @@ tagged `0.<run>.<attempt>` and `latest`. Clusters follow the highest version tag
 
 | Path | Contents |
 | --- | --- |
-| `credentials/` | Job generating the `postgres-superuser`, `nro-db` and `neo4j` secrets when missing |
+| `credentials/base/` | Job generating the password secrets a namespace lists in `SECRETS`, each only when missing |
+| `credentials/organization/` | `postgres-superuser`, `nro-db` and `neo4j`, plus `nro-certs` from `pki/trusted-party/` |
+| `credentials/environment/` | `postgres-superuser` and `e2e-orchestrator-db`, plus `org-pki` and the `trusted-party-certificate` ConfigMap from `pki/` |
+| `pki/` | public demo PKI, for the test environment only (see [Demo PKI](#demo-pki)) |
 | `infrastructure/` | postgres-16, neo4j, nro-db-bootstrap Job |
+| `infrastructure/environment/` | postgres-16, e2e-db-bootstrap Job creating the orchestrator's `e2edb` |
 | `apps/core/` | nro-service, cpf-storage |
 | `harness/` | cpf-e2e-orchestrator, org-sim-service |
 | `e2e/` | Job starting the E2E suite, re-created whenever a chart changes |
@@ -40,8 +44,6 @@ The postgres and neo4j chart versions stay pinned in the settings ConfigMap.
 
 ## Adding an organization namespace
 
-Create the namespace and its `nro-certs` secret by hand first, then:
-
 ```
 sed 's/ENVIRONMENT_NAME/qa/g; s/ORG_NAME/org-d/g' clusters/_template/org.yaml > clusters/qa/cpf-org-d.yaml
 ```
@@ -55,7 +57,7 @@ reachable as `nro-service.cpf-org-d.svc.cluster.local:8020` and
 
 ```
 cp clusters/_template/bootstrap.yaml clusters/dev/bootstrap.yaml
-sed -i 's/ENVIRONMENT_NAME/dev/g; s/ENVIRONMENT_NAMESPACE/cpf-dev/g' clusters/dev/bootstrap.yaml
+sed -i 's/ENVIRONMENT_NAMESPACE/cpf-dev/g; s/ENVIRONMENT_NAME/dev/g' clusters/dev/bootstrap.yaml
 ```
 
 Adjust the settings ConfigMap, commit, then apply it once against the target cluster:
@@ -71,10 +73,16 @@ from the published artifact.
 ## Reconciliation order
 
 ```
-environment namespace:   sync  ->  credentials  ->  infrastructure/postgres  ->  harness
-organization namespace:  sync  ->  credentials  ->  infrastructure  ->  apps/core
+environment namespace:   sync  ->  credentials/environment   ->  infrastructure/environment  ->  harness
+organization namespace:  sync  ->  credentials/organization  ->  infrastructure              ->  apps/core
 all organizations:       harness, apps/core of every organization  ->  e2e
 ```
+
+The credentials stage creates each password secret only when it is missing, so existing
+passwords are never rotated, and applies the demo PKI. The infrastructure stage then creates
+or updates the database role and database from those secrets: `nro-db-bootstrap` for `nrodb`
+in organization namespaces, `e2e-db-bootstrap` for the orchestrator's `e2edb`. Both Jobs
+finish before the next stage starts.
 
 The e2e stage shares the organization stages' source, so Flux starts it only once
 the harness and every organization's core stage have applied the same release revision.
@@ -92,9 +100,20 @@ Organization stages read from the `cpf-<env>-release` ExternalArtifact, which th
 charts and both harness charts. A chart release is therefore a new revision for every
 organization stage.
 
+## Demo PKI
+
+`pki/` holds public demo material already published in other repositories of the
+organization. **It is meant for the test environment only and must never protect real data**.
+
+| Files | Origin | Becomes |
+| --- | --- | --- |
+| `pki/trusted-party/tp.pem`, `tp.key`, `ca.pem` | Trusted Party demo certificate and key, and the trusted root CA, from `dbprov_trusted_party/config/certificates` in components-generator | Secret `nro-certs` in every organization namespace |
+| `pki/organization-simulator/int2.pem`, `int2.key`, `int1.pem` | issuing intermediate authority of org-sim-service and the intermediate above it, from `pki/` in org-sim-service | Secret `org-pki` in the environment namespace |
+| `pki/trusted-party/tp.pem` | the same Trusted Party certificate | ConfigMap `trusted-party-certificate` in the environment namespace, read by the orchestrator as `TRUSTED_PARTY_CERTIFICATES` |
+
+The root CA signs `tp.pem` and `int1.pem`, and `int1` signs`int2.pem`.
+
 ## Prerequisites per cluster
 
 - FluxCD addon enabled on the Cozystack tenant cluster.
-- Secret `nro-certs` present in every organization namespace.
-- Secrets `e2e-orchestrator-db` and `org-pki` present in the environment namespace.
 - Service and harness Helm charts published to `oci://cerit.io/commonprovenanceframework`.

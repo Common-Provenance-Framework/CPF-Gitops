@@ -1,0 +1,62 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: e2e-db-bootstrap
+  labels:
+    kustomize.toolkit.fluxcd.io/substitute: disabled
+  annotations:
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: psql
+          image: docker.io/bitnamilegacy/postgresql:16.6.0-debian-12-r2
+          env:
+            - name: PGHOST
+              value: postgres
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-superuser
+                  key: password
+            - name: E2E_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: e2e-orchestrator-db
+                  key: username
+            - name: E2E_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: e2e-orchestrator-db
+                  key: password
+            - name: E2E_DATABASE
+              value: e2edb
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+
+              admin() {
+                psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+                  -v username="$E2E_USERNAME" -v password="$E2E_PASSWORD" -v database="$E2E_DATABASE" "$@"
+              }
+
+              until pg_isready -U postgres -q; do
+                echo "waiting for postgres at $PGHOST"
+                sleep 2
+              done
+
+              admin <<'SQL'
+              SELECT format('CREATE ROLE %I LOGIN', :'username')
+              WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'username') \gexec
+              ALTER ROLE :"username" WITH LOGIN PASSWORD :'password';
+              SELECT format('CREATE DATABASE %I OWNER %I', :'database', :'username')
+              WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'database') \gexec
+              ALTER DATABASE :"database" OWNER TO :"username";
+              SQL
+
+              echo "ready: role ${E2E_USERNAME} owns database ${E2E_DATABASE}"

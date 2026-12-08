@@ -1,0 +1,17 @@
+# Public demo PKI, for the test environment only: the issuing intermediate authority of the
+# organization simulator, and the Trusted Party certificate the orchestrator trusts.
+# Never reuse it outside the test environment.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+generatorOptions:
+  disableNameSuffixHash: true
+secretGenerator:
+  - name: org-pki
+    files:
+      - organization-simulator/int2.pem
+      - organization-simulator/int2.key
+      - organization-simulator/int1.pem
+configMapGenerator:
+  - name: trusted-party-certificate
+    files:
+      - trusted-party/tp.pem
