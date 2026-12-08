@@ -10,7 +10,7 @@ metadata:
   namespace: cozy-fluxcd
 spec:
   interval: 10m
-  path: ./credentials
+  path: ./credentials/organization
   prune: true
   wait: true
   timeout: 5m
